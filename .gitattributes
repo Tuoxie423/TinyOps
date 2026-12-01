@@ -1,0 +1,6 @@
+# 脚本与配置在 Windows checkout 时也保持 LF，避免 CRLF 破坏 shebang / systemd unit / yaml
+*.sh text eol=lf
+*.service text eol=lf
+*.example text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
