@@ -50,6 +50,24 @@ func (m *Manager) Projects() []config.Project {
 	return append([]config.Project(nil), m.projects...)
 }
 
+// Refresh 重新扫描 systemd unit 目录，把新出现的自建 service 加入项目列表。
+// 返回本次新增的项目；已存在的手动配置和已发现项目不会重复添加。
+func (m *Manager) Refresh(exclude []string) []config.Project {
+	return m.refresh(DefaultUnitDirs, exclude)
+}
+
+func (m *Manager) refresh(dirs, exclude []string) []config.Project {
+	found := discoverIn(dirs, exclude, m.Projects())
+	var added []config.Project
+	for _, p := range found {
+		// Add 内部有重名/同 unit 检查，并加锁，可用于并发刷新。
+		if err := m.Add(p); err == nil {
+			added = append(added, p)
+		}
+	}
+	return added
+}
+
 func (m *Manager) Find(name string) (config.Project, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

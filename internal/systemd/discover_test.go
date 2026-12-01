@@ -75,6 +75,25 @@ func TestDiscoverSkipsExistingUnit(t *testing.T) {
 	}
 }
 
+func TestRefreshAddsNewUnitsOnly(t *testing.T) {
+	dir := t.TempDir()
+	writeUnit(t, dir, "new-app.service", "[Unit]\nDescription=新服务\n[Service]\nExecStart=/bin/true\n")
+
+	m := New([]config.Project{{Name: "manual", Unit: "manual.service"}}, "systemctl")
+	if added := m.refresh([]string{dir}, nil); len(added) != 1 || added[0].Name != "new-app" {
+		t.Fatalf("首次刷新新增 = %+v, want [new-app]", added)
+	}
+	if added := m.refresh([]string{dir}, nil); len(added) != 0 {
+		t.Fatalf("重复刷新不应重复添加, got %+v", added)
+	}
+	if _, ok := m.Find("new-app"); !ok {
+		t.Fatalf("新服务未加入列表: %+v", m.Projects())
+	}
+	if len(m.Projects()) != 2 {
+		t.Fatalf("projects = %+v", m.Projects())
+	}
+}
+
 func TestParseUnitFileQuotes(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "x.service")

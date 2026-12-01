@@ -96,7 +96,11 @@ func main() {
 		Addr:              cfg.Listen,
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       120 * time.Second,
+		// ReadTimeout 覆盖读取完整请求（含 body）的时长。文件上传上限可达
+		// max_upload_mb（默认 512MB），慢速链路下仍需时间，故设得较大；
+		// 同时避免慢速 body 无限期占住连接（slowloris）。
+		ReadTimeout: 5 * time.Minute,
+		IdleTimeout: 120 * time.Second,
 	}
 
 	ln, err := net.Listen("tcp", cfg.Listen)

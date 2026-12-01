@@ -112,7 +112,15 @@ function barClass(pct) {
 /* ---------------- 主题 ---------------- */
 
 function currentTheme() {
-  return document.documentElement.dataset.theme === "light" ? "light" : "dark";
+  let t = null;
+  try {
+    t = localStorage.getItem("pm_theme");
+  } catch (e) {}
+  if (t === "light" || t === "dark") return t;
+  if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
+    return "light";
+  }
+  return "dark";
 }
 
 function applyTheme(theme, persist = true) {
@@ -505,6 +513,18 @@ async function saveUnit(restart) {
     out.classList.remove("hidden");
     out.classList.remove("bad");
     let text = d.reload_output || "";
+
+    if (d.reload_ok === false) {
+      // 文件已写入成功，仅 daemon-reload 失败，不要继续走重启流程。
+      out.classList.add("bad");
+      text += (text ? "\n" : "") + "⚠️ 文件已保存，但 daemon-reload 失败：" + (d.error || "未知错误");
+      if (d.backup) text += "\n备份：" + d.backup;
+      text += "\n请先修正 unit 配置，再手动执行 systemctl daemon-reload 后重启项目。";
+      out.textContent = text;
+      toast("unit 已保存，但 daemon-reload 失败：" + (d.error || ""), true);
+      return;
+    }
+
     text += (text ? "\n" : "") + "✅ 已保存并 daemon-reload";
     if (d.backup) text += "\n备份：" + d.backup;
 
@@ -1263,8 +1283,19 @@ document.addEventListener("DOMContentLoaded", () => {
     location.reload();
   });
 
-  $("#projects-refresh").addEventListener("click", () => {
-    loadProjects().catch((e) => toast(e.message, true));
+  $("#projects-refresh").addEventListener("click", async () => {
+    const before = new Set(projects.map((p) => p.name));
+    try {
+      const list = await loadProjects();
+      const added = list.filter((p) => !before.has(p.name));
+      toast(
+        added.length
+          ? `发现 ${added.length} 个新服务：${added.map((p) => p.name).join("、")}`
+          : "已刷新"
+      );
+    } catch (e) {
+      toast(e.message, true);
+    }
   });
 
   $("#add-project").addEventListener("click", openAddProject);

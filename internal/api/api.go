@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -151,6 +152,19 @@ func (a *API) overview(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) projects(w http.ResponseWriter, r *http.Request) {
+	// 刷新列表时顺带重新扫描 /etc/systemd/system，新装的服务不用重启面板。
+	if a.d.Cfg.ShouldDiscover() {
+		if added := a.d.Systemd.Refresh(a.d.Cfg.DiscoverExclude); len(added) > 0 {
+			for _, p := range added {
+				// 文件页按项目名解析目录，新项目也要同步过去。
+				if err := a.d.Files.Add(p); err != nil {
+					log.Printf("同步新项目 %s 到文件服务失败: %v", p.Name, err)
+				}
+			}
+			log.Printf("刷新时发现 %d 个新的自建 systemd 服务", len(added))
+		}
+	}
+
 	list := a.d.Systemd.Projects()
 	out := make([]systemd.Status, len(list))
 
@@ -527,9 +541,22 @@ func (a *API) saveProjectUnit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	saved, backup, reloadOut, err := a.d.Systemd.WriteUnit(r.Context(), p.Unit, req.Content)
-	resp := map[string]any{"ok": err == nil, "saved": saved, "backup": backup, "reload_output": reloadOut}
+	resp := map[string]any{
+		"ok":            err == nil,
+		"saved":         saved,
+		"backup":        backup,
+		"reload_output": reloadOut,
+		"reload_ok":     err == nil,
+	}
 	if err != nil {
 		resp["error"] = err.Error()
+		// WriteUnit 先原子写入文件、再执行 daemon-reload：当 saved 非空时说明
+		// 文件已写成功、只是 reload 失败，不应把整个操作报成“保存失败”。
+		if saved != "" {
+			resp["ok"] = true
+			writeJSON(w, http.StatusOK, resp)
+			return
+		}
 		writeJSON(w, http.StatusBadGateway, resp)
 		return
 	}
